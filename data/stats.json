@@ -1,8 +1,8 @@
 {
-  "updated_at": "2026-12-08T20:00:09.913Z",
+  "updated_at": "2026-12-08T22:00:07.704Z",
   "totals": {
-    "published": 2503,
-    "refused": 124
+    "published": 2468,
+    "refused": 87
   },
   "windows": {
     "published_7d": 58,
@@ -28,10 +28,10 @@
     },
     {
       "label": "Content Publisher",
-      "published": 35,
-      "refused": 37,
-      "first_published": "2026-07-22T01:47:15.020Z",
-      "last_published": "2026-10-21T19:40:12.437Z"
+      "published": 0,
+      "refused": 0,
+      "first_published": "",
+      "last_published": ""
     }
   ]
 }
