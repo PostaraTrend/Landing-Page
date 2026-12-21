@@ -1,7 +1,7 @@
 {
-  "updated_at": "2026-12-21T00:00:09.016Z",
+  "updated_at": "2026-12-21T02:00:13.361Z",
   "totals": {
-    "published": 2570,
+    "published": 2571,
     "refused": 124
   },
   "windows": {
@@ -9,15 +9,15 @@
     "published_30d": 216
   },
   "period_start": "2026-06-18T19:06:30.422Z",
-  "period_end": "2026-12-20T22:13:39.999Z",
-  "last_published": "2026-12-20T22:13:39.999Z",
+  "period_end": "2026-12-21T00:13:08.686Z",
+  "last_published": "2026-12-21T00:13:08.686Z",
   "lanes": [
     {
       "label": "Trend Radar Nigeria",
-      "published": 2072,
+      "published": 2073,
       "refused": 64,
       "first_published": "2026-06-26T21:13:40.872Z",
-      "last_published": "2026-12-20T22:13:39.999Z"
+      "last_published": "2026-12-21T00:13:08.686Z"
     },
     {
       "label": "PostaraTrend",
