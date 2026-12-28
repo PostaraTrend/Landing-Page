@@ -1,12 +1,12 @@
 {
-  "updated_at": "2026-12-28T04:00:13.215Z",
+  "updated_at": "2026-12-28T06:00:07.459Z",
   "totals": {
     "published": 2608,
     "refused": 124
   },
   "windows": {
-    "published_7d": 37,
-    "published_30d": 191
+    "published_7d": 36,
+    "published_30d": 190
   },
   "period_start": "2026-06-18T19:06:30.422Z",
   "period_end": "2026-12-27T22:12:35.449Z",
