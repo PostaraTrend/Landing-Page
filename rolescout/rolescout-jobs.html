@@ -583,9 +583,8 @@ async function loadMore(){
 function setCount(){
   const t = state.total;
   if(state.sample){ els.count.textContent="Live listings unavailable"; return; }
-  els.count.innerHTML = t
-    ? "<span>" + t.toLocaleString("en-CA") + "</span> open " + (t===1?"position":"positions")
-    : "No postings match your search";
+  const shown = state.rows.length;
+  els.count.textContent = shown ? shown.toLocaleString("en-CA") + " listings displayed; availability varies by source" : (state.done ? "No displayable postings match your search" : "No displayable postings on this page; more may be available");
 }
 function renderReset(){
   setCount();
@@ -601,6 +600,7 @@ function renderReset(){
   els.more.hidden = state.done;
 }
 function appendRows(batch){
+  setCount();
   batch.forEach(j => els.grid.appendChild(card(j)));
   els.more.hidden = state.done;
 }
