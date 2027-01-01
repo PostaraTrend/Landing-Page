@@ -380,7 +380,6 @@
    be previewed and reviewed with no backend.
    ============================================================ */
 
-const SAMPLE = [];
 
 /* label + linkback wording per source */
 function sourceMeta(src){
@@ -505,7 +504,7 @@ async function fetchPage(reset){
   if(reset) headers.Prefer = "count=exact";
   const res = await fetch(url, { headers });
   if(!res.ok) throw new Error("HTTP " + res.status);
-  const batch = (await res.json()).filter(r => r && r.title && r.url);
+  const batch = (await res.json()).filter(r => r && r.title && safePostingUrl(r.url));
   if(reset){
     const cr = res.headers.get("content-range") || "";
     const tot = cr.split("/")[1];
@@ -520,25 +519,19 @@ async function fetchPage(reset){
 }
 
 /* Sample mode (only if the live fetch fails): filter the built-in SAMPLE client-side. */
-function sampleLoad(){
-  const q = state.q.toLowerCase();
-  const vals = state.srcIdx !== "" ? SOURCE_FILTERS[+state.srcIdx].vals : null;
-  const f = SAMPLE.filter(j=>{
-    if(state.market && j.country !== state.market) return false;
-    if(vals && !vals.includes((j.source||"").toLowerCase())) return false;
-    if(q && !((j.title+" "+(j.employer||"")+" "+(j.location||"")).toLowerCase().includes(q))) return false;
-    return true;
-  });
-  state.rows = f; state.total = f.length; state.done = true;
-}
 
+function safePostingUrl(value){ try { const u=new URL(value); return (u.protocol==="https:" || u.protocol==="http:") && !u.username && !u.password; } catch { return false; } }
 function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
 /* Try the live fetch up to 3 times with a short backoff before giving up to
    sample mode. A single transient failure (a slow first connection, a
    dropped request) must not permanently strand the page on placeholder
    data for the rest of the visit. */
+let reloadPending=false;
+let reloading=false;
 async function reload(){
+  if(reloading || state.loading){ reloadPending=true; return; }
+  reloading=true;
   readFilters();
   state.offset = 0; state.done = false; state.sample = false;
   showSkeletons();
@@ -557,7 +550,11 @@ async function reload(){
   }
   if(els.banner) els.banner.hidden = !state.sample;
   if(state.sample){ state.rows=[]; state.total=0; state.done=true; }
+  document.querySelector(".freshness .live").style.display=state.sample?"none":"";
+  document.getElementById("freshnessText").textContent=state.sample?"Live listings unavailable":"Listing availability varies by source";
   renderReset();
+  reloading=false;
+  if(reloadPending){ reloadPending=false; reload(); }
 }
 
 function retryLive(){
@@ -566,13 +563,14 @@ function retryLive(){
 }
 
 async function loadMore(){
-  if(state.loading || state.done || state.sample) return;
+  if(reloading || state.loading || state.done || state.sample) return;
   state.loading = true; els.more.textContent = "Loading...";
   let batch = [];
   try{ batch = await fetchPage(false); }
   catch(err){ console.warn("Load more failed.", err); }
   state.loading = false; els.more.textContent = "Show more jobs";
   appendRows(batch);
+  if(reloadPending){ reloadPending=false; reload(); }
 }
 
 /* ---------- render ---------- */
