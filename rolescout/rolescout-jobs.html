@@ -510,7 +510,8 @@ async function fetchPage(reset){
   if(reset){
     const cr = res.headers.get("content-range") || "";
     const tot = cr.split("/")[1];
-    state.total = (tot && tot !== "*") ? parseInt(tot, 10) : batch.length;
+    const parsedTotal = Number(tot);
+    state.total = tot && tot !== "*" && Number.isSafeInteger(parsedTotal) && parsedTotal >= raw.length ? parsedTotal : raw.length;
     state.rows = batch;
   }else{
     state.rows = state.rows.concat(batch);
