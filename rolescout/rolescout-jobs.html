@@ -305,10 +305,10 @@
   </section>
 
   <section class="wrap">
-    <div class="sample-banner" id="sampleBanner" hidden>Showing sample postings for preview. The live listings could not be reached just now, so this is placeholder data. <button id="retryLiveBtn" style="background:none;border:none;padding:0;margin-left:4px;font:inherit;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer;">Try again</button></div>
+    <div class="sample-banner" id="sampleBanner" hidden>Live listings are temporarily unavailable. No sample vacancies are displayed. Use the official Job Bank search below. <button id="retryLiveBtn" style="background:none;border:none;padding:0;margin-left:4px;font:inherit;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer;">Try again</button></div>
     <div class="meta-row">
       <div class="count" id="count" aria-live="polite">Loading postings</div>
-      <div class="freshness"><span class="live"></span> Updated daily from every source</div>
+      <div class="freshness"><span class="live"></span> <span id="freshnessText">Listing availability varies by source</span></div>
     </div>
 
     <div class="grid" id="grid" aria-live="polite"></div>
@@ -380,20 +380,7 @@
    be previewed and reviewed with no backend.
    ============================================================ */
 
-const SAMPLE = [
-  {title:"Settlement Support Worker", employer:"Calgary Newcomer Centre", location:"Calgary, AB", posted_date:daysAgo(1), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000001"},
-  {title:"Registered Nurse, Acute Care", employer:"Alberta Health Services", location:"Edmonton, AB", posted_date:daysAgo(2), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000002"},
-  {title:"Junior Software Developer", employer:"Neo Financial", location:"Calgary, AB", posted_date:daysAgo(1), source:"greenhouse", country:"Canada", url:"https://boards.greenhouse.io/example/jobs/1"},
-  {title:"Warehouse Associate", employer:"Sysco Canada", location:"Winnipeg, MB", posted_date:daysAgo(3), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000003"},
-  {title:"Customer Success Manager", employer:"Jobber", location:"Remote, Canada", posted_date:daysAgo(2), source:"lever", country:"Canada", url:"https://jobs.lever.co/example/1"},
-  {title:"IT Service Desk Analyst", employer:"City of Calgary", location:"Calgary, AB", posted_date:daysAgo(4), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000004"},
-  {title:"Data Analyst", employer:"Reed Talent Solutions", location:"London, UK", posted_date:daysAgo(2), source:"reed", country:"UK", url:"https://www.reed.co.uk/jobs/example/1"},
-  {title:"Product Designer", employer:"Remotive Partner", location:"Remote, Worldwide", posted_date:daysAgo(3), source:"remotive", country:"Global", url:"https://remotive.com/remote-jobs/example/1"},
-  {title:"Accounting Clerk", employer:"MNP LLP", location:"Red Deer, AB", posted_date:daysAgo(5), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000005"},
-  {title:"Federal Program Analyst", employer:"U.S. Department of Commerce", location:"Washington, DC", posted_date:daysAgo(2), source:"usajobs", country:"USA", url:"https://www.usajobs.gov/job/000000001"},
-  {title:"Early Childhood Educator", employer:"YMCA Calgary", location:"Calgary, AB", posted_date:daysAgo(6), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000006"},
-  {title:"DevOps Engineer", employer:"Ashby Example Co", location:"Remote, Canada", posted_date:daysAgo(3), source:"ashby", country:"Canada", url:"https://jobs.ashbyhq.com/example/1"}
-];
+const SAMPLE = [];
 
 /* label + linkback wording per source */
 function sourceMeta(src){
@@ -569,7 +556,7 @@ async function reload(){
     state.sample = true;
   }
   if(els.banner) els.banner.hidden = !state.sample;
-  if(state.sample) sampleLoad();
+  if(state.sample){ state.rows=[]; state.total=0; state.done=true; }
   renderReset();
 }
 
@@ -591,6 +578,7 @@ async function loadMore(){
 /* ---------- render ---------- */
 function setCount(){
   const t = state.total;
+  if(state.sample){ els.count.textContent="Live listings unavailable"; return; }
   els.count.innerHTML = t
     ? "<span>" + t.toLocaleString("en-CA") + "</span> open " + (t===1?"position":"positions")
     : "No postings match your search";
@@ -600,7 +588,7 @@ function renderReset(){
   els.grid.innerHTML = "";
   if(state.total === 0){
     const e=document.createElement("div"); e.className="empty";
-    e.innerHTML="<strong>Nothing here yet</strong>Try a broader keyword, or choose a different market or source.";
+    e.innerHTML=state.sample ? "<strong>Live listings unavailable</strong>Use the official Job Bank search below or try again later." : "<strong>Nothing here yet</strong>Try a broader keyword, or choose a different market or source.";
     els.grid.appendChild(e);
     els.more.hidden = true;
     return;
