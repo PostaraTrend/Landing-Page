@@ -504,7 +504,9 @@ async function fetchPage(reset){
   if(reset) headers.Prefer = "count=exact";
   const res = await fetch(url, { headers });
   if(!res.ok) throw new Error("HTTP " + res.status);
-  const batch = (await res.json()).filter(r => r && r.title && safePostingUrl(r.url));
+  const raw = await res.json();
+  if(!Array.isArray(raw)) throw new Error('Invalid postings response');
+  const batch = raw.filter(r => r && typeof r.title === 'string' && r.title.trim() && safePostingUrl(r.url));
   if(reset){
     const cr = res.headers.get("content-range") || "";
     const tot = cr.split("/")[1];
@@ -513,12 +515,12 @@ async function fetchPage(reset){
   }else{
     state.rows = state.rows.concat(batch);
   }
-  state.offset += batch.length;
-  state.done = state.rows.length >= state.total || batch.length < PAGE;
+  state.offset += raw.length;
+  state.done = state.offset >= state.total || raw.length < PAGE;
   return batch;
 }
 
-/* Sample mode (only if the live fetch fails): filter the built-in SAMPLE client-side. */
+/* Reject invalid posting destinations. */
 
 function safePostingUrl(value){ try { const u=new URL(value); return (u.protocol==="https:" || u.protocol==="http:") && !u.username && !u.password; } catch { return false; } }
 function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
@@ -532,6 +534,7 @@ let reloading=false;
 async function reload(){
   if(reloading || state.loading){ reloadPending=true; return; }
   reloading=true;
+  try {
   readFilters();
   state.offset = 0; state.done = false; state.sample = false;
   showSkeletons();
@@ -553,8 +556,10 @@ async function reload(){
   document.querySelector(".freshness .live").style.display=state.sample?"none":"";
   document.getElementById("freshnessText").textContent=state.sample?"Live listings unavailable":"Listing availability varies by source";
   renderReset();
-  reloading=false;
-  if(reloadPending){ reloadPending=false; reload(); }
+  } finally {
+    reloading=false;
+    if(reloadPending){ reloadPending=false; reload(); }
+  }
 }
 
 function retryLive(){
@@ -567,7 +572,7 @@ async function loadMore(){
   state.loading = true; els.more.textContent = "Loading...";
   let batch = [];
   try{ batch = await fetchPage(false); }
-  catch(err){ console.warn("Load more failed.", err); }
+  catch(err){ console.warn("Load more failed.", err); document.getElementById("freshnessText").textContent="More listings could not be loaded. Try again."; }
   state.loading = false; els.more.textContent = "Show more jobs";
   appendRows(batch);
   if(reloadPending){ reloadPending=false; reload(); }
