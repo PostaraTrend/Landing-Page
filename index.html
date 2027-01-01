@@ -1,15 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-1YM4EM2DW7"></script>
-<script>
-window.dataLayer = window.dataLayer || [];
-function gtag(){dataLayer.push(arguments);}
-gtag('js', new Date());
-gtag('config', 'G-1YM4EM2DW7');
-gtag('config', 'AW-18380678453');
-</script>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PostaraTrend Technologies | AI Products for Growth, Hiring and Trusted Automation</title>
@@ -1547,18 +1539,51 @@ ob.observe(el);
 });
 })();
 </script>
-<!-- Live chat: Tawk.to free plan. Widget settings, including the pre-chat
-     form that requires name and email, are managed in the Tawk dashboard,
-     not here. Nothing below needs editing to change appearance. -->
-<script type="text/javascript">
-var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
+<section aria-labelledby="privacy-options-title" style="max-width:72rem;margin:1rem auto;padding:1rem;background:white;color:#112b54">
+<h2 id="privacy-options-title">Optional privacy choices</h2>
+<p>Analytics and advertising are off unless you enable them. Live chat connects to an external provider only when you choose to start it.</p>
+<form id="privacy-options">
+<label><input type="checkbox" id="privacy-analytics"> Allow analytics</label>
+<label><input type="checkbox" id="privacy-ads"> Allow advertising</label>
+<button type="submit">Save choices</button>
+<button type="button" id="privacy-reject">Reject or withdraw optional tracking</button>
+</form>
+<button type="button" id="privacy-chat">Start external live chat</button>
+<button type="button" id="privacy-stop-chat" hidden>End external chat and reload</button>
+<p id="privacy-status" role="status"></p>
+</section>
+<script>
 (function(){
-var s1=document.createElement("script"),s0=document.getElementsByTagName("script")[0];
-s1.async=true;
-s1.src='https://embed.tawk.to/6a60da3439cd571d47f5cff9/1ju558npe';
-s1.charset='UTF-8';
-s1.setAttribute('crossorigin','*');
-s0.parentNode.insertBefore(s1,s0);
+var key='pt-optional-privacy-v1', choice={analytics:false,ads:false};
+try { var saved=JSON.parse(localStorage.getItem(key)||'null'); if(saved) choice={analytics:saved.analytics===true,ads:saved.ads===true}; } catch(e){}
+var analytics=document.getElementById('privacy-analytics'), ads=document.getElementById('privacy-ads'), status=document.getElementById('privacy-status');
+analytics.checked=choice.analytics; ads.checked=choice.ads;
+function persist(next){
+try {localStorage.setItem(key,JSON.stringify(next));return true;} catch(e){status.textContent='Choices could not be saved. Optional tracking remains disabled after reload.';return false;}
+}
+window['ga-disable-G-1YM4EM2DW7']=!choice.analytics;
+if(choice.analytics||choice.ads){
+window.dataLayer=window.dataLayer||[];
+window.gtag=function(){window.dataLayer.push(arguments);};
+gtag('consent','default',{analytics_storage:choice.analytics?'granted':'denied',ad_storage:choice.ads?'granted':'denied',ad_user_data:choice.ads?'granted':'denied',ad_personalization:'denied'});
+gtag('js',new Date());
+if(choice.analytics)gtag('config','G-1YM4EM2DW7',{allow_google_signals:false,allow_ad_personalization_signals:false});
+if(choice.ads)gtag('config','AW-18380678453',{allow_ad_personalization_signals:false});
+var tag=document.createElement('script');tag.async=true;tag.src='https://www.googletagmanager.com/gtag/js?id='+ (choice.analytics?'G-1YM4EM2DW7':'AW-18380678453');document.head.appendChild(tag);
+}
+function apply(next){
+window['ga-disable-G-1YM4EM2DW7']=true;
+if(window.gtag)window.gtag('consent','update',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+if(persist(next)){location.reload();}else{try{localStorage.removeItem(key);}catch(e){} location.reload();}
+}
+document.getElementById('privacy-options').addEventListener('submit',function(e){e.preventDefault();apply({analytics:analytics.checked,ads:ads.checked});});
+document.getElementById('privacy-reject').addEventListener('click',function(){apply({analytics:false,ads:false});});
+document.getElementById('privacy-chat').addEventListener('click',function(){
+this.disabled=true;window.Tawk_API=window.Tawk_API||{};window.Tawk_LoadStart=new Date();
+var s=document.createElement('script');s.async=true;s.src='https://embed.tawk.to/6a60da3439cd571d47f5cff9/1ju558npe';s.charset='UTF-8';s.crossOrigin='anonymous';document.head.appendChild(s);
+document.getElementById('privacy-stop-chat').hidden=false;
+});
+document.getElementById('privacy-stop-chat').addEventListener('click',function(){location.reload();});
 })();
 </script>
 <script>
