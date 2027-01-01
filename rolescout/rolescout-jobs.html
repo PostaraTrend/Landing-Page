@@ -242,13 +242,10 @@
 </head>
 <body>
 
-<!-- ============================================================
-     CONFIG
-     To pull live postings, paste your Supabase project URL and the
-     PUBLIC anon key below. Leave them blank to preview on sample data.
-     A read only access policy on the active postings must be enabled
-     for anonymous visitors, so the page can read without a login.
-     ============================================================ -->
+<!-- CONFIG
+     The page reads active postings with the public anonymous key. A read only
+     access policy on active postings must allow anonymous visitors. If the read
+     fails, the page says so and shows no vacancies. -->
 <script>
   const ROLE_SCOUT_CONFIG = {
     SUPABASE_URL: "https://kdcxdirvtnfvpxyxvzpg.supabase.co",
@@ -327,6 +324,7 @@
         </div>
         <span class="jb-tag">Government of Canada</span>
       </div>
+      <p><a href="https://www.jobbank.gc.ca/jobsearch/" target="_blank" rel="noopener noreferrer">Open the Job Bank search on jobbank.gc.ca</a></p>
       <div class="jb-frame">
         <iframe src="https://www.jobbank.gc.ca/widgetjs/" width="100%" height="500" frameborder="0" title="Job Bank job search" loading="lazy"></iframe>
       </div>
@@ -373,13 +371,8 @@
 </footer>
 
 <script>
-/* ============================================================
-   DATA LAYER
-   Live mode reads from Supabase REST when config is present.
-   Otherwise the page renders on the SAMPLE set below so it can
-   be previewed and reviewed with no backend.
-   ============================================================ */
-
+/* DATA LAYER
+   Reads postings from Supabase REST. There is no sample or placeholder data. */
 
 /* label + linkback wording per source */
 function sourceMeta(src){
@@ -432,7 +425,11 @@ const PAGE = CFG.PAGE_SIZE || 60;
 const COLS = "title,employer,location,posted_date,source,url,country";
 
 /* ---------- state ---------- */
-const state = { rows:[], total:0, offset:0, done:false, loading:false, sample:false, q:"", market:"", srcIdx:"" };
+const REQUEST_TIMEOUT_MS = 8000;
+const MAX_EMPTY_PAGES = 5;  // pages with nothing displayable that are skipped in one request
+const state = { rows:[], seen:new Set(), total:null, offset:0, done:false, loading:false, unavailable:false, q:"", market:"", srcIdx:"" };
+let generation = 0;         // only the newest search may change the page
+let controller = null;      // cancels the request it replaces
 const els = {
   grid: document.getElementById("grid"),
   count: document.getElementById("count"),
@@ -442,8 +439,6 @@ const els = {
   more: document.getElementById("moreBtn"),
   banner: document.getElementById("sampleBanner")
 };
-
-init();
 
 function init(){
   buildFilters();
@@ -495,72 +490,117 @@ function filterQuery(){
   return p;
 }
 
-/* Fetch one page of rows. On the first page (reset) also read the exact total from Content-Range. */
-async function fetchPage(reset){
+/* Fetch one page. Returns the raw rows and the upstream total when it is credible.
+   A newer search cancels it through the shared signal, and a slow answer times out. */
+async function fetchPage(filters, offset, wantCount, signal){
   const base = CFG.SUPABASE_URL.replace(/\/+$/,"");
-  const url = base + "/rest/v1/postings?select=" + COLS + "&" + filterQuery() +
-              "&order=posted_date.desc.nullslast&limit=" + PAGE + "&offset=" + state.offset;
+  const url = base + "/rest/v1/postings?select=" + COLS + "&" + filters +
+              "&order=posted_date.desc.nullslast,url.asc&limit=" + PAGE + "&offset=" + offset;
   const headers = { apikey: CFG.SUPABASE_ANON_KEY, Authorization: "Bearer " + CFG.SUPABASE_ANON_KEY };
-  if(reset) headers.Prefer = "count=exact";
-  const res = await fetch(url, { headers });
-  if(!res.ok) throw new Error("HTTP " + res.status);
-  const raw = await res.json();
-  if(!Array.isArray(raw)) throw new Error('Invalid postings response');
-  const batch = raw.filter(r => r && typeof r.title === 'string' && r.title.trim() && safePostingUrl(r.url));
-  if(reset){
-    const cr = res.headers.get("content-range") || "";
-    const tot = cr.split("/")[1];
-    const parsedTotal = Number(tot);
-    state.total = tot && tot !== "*" && Number.isSafeInteger(parsedTotal) && parsedTotal >= raw.length ? parsedTotal : raw.length;
-    state.rows = batch;
-  }else{
-    state.rows = state.rows.concat(batch);
+  if(wantCount) headers.Prefer = "count=exact";
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if(signal.aborted) cancel(); else signal.addEventListener("abort", cancel, { once:true });
+  const timer = setTimeout(cancel, REQUEST_TIMEOUT_MS);
+  try{
+    const res = await fetch(url, { headers, signal: request.signal });
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    const raw = await res.json();
+    if(!Array.isArray(raw)) throw new Error("Invalid postings response");
+    const tail = (res.headers.get("content-range") || "").split("/")[1];
+    const total = /^\d+$/.test(tail || "") && Number.isSafeInteger(Number(tail)) && Number(tail) >= offset + raw.length ? Number(tail) : null;
+    return { raw, total };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
   }
-  state.offset += raw.length;
-  state.done = state.offset >= state.total || raw.length < PAGE;
-  return batch;
 }
 
-/* Reject invalid posting destinations. */
+/* A destination must be an https address without embedded credentials. */
+function postingUrl(value){
+  if(typeof value !== "string") return null;
+  try{
+    const u = new URL(value.trim());
+    return u.protocol === "https:" && !u.username && !u.password ? u : null;
+  }catch{ return null; }
+}
+/* The same vacancy address with different tracking marks is one listing. */
+function postingKey(u){
+  const copy = new URL(u.href);
+  copy.hash = "";
+  [...copy.searchParams.keys()].forEach(k => { if(/^(utm_|gclid$|fbclid$)/i.test(k)) copy.searchParams.delete(k); });
+  copy.searchParams.sort();
+  return copy.href;
+}
+function text(value){ return typeof value === "string" ? value.trim() : ""; }
+function accept(raw, seen){
+  const out = [];
+  raw.forEach(r => {
+    const u = r && postingUrl(r.url);
+    const title = r && text(r.title);
+    if(!u || !title) return;
+    const key = postingKey(u);
+    if(seen.has(key)) return;
+    seen.add(key);
+    out.push({ title, employer:text(r.employer), location:text(r.location), source:text(r.source), url:u.href, posted_date:r.posted_date });
+  });
+  return out;
+}
 
-function safePostingUrl(value){ try { const u=new URL(value); return (u.protocol==="https:" || u.protocol==="http:") && !u.username && !u.password; } catch { return false; } }
+/* Read forward from the current position until something can be shown or the pages end.
+   Bounded, so a run of rejected rows cannot loop. Nothing is applied if the search was replaced. */
+async function nextRows(mine, signal, first){
+  const filters = filterQuery();
+  let offset = state.offset, total = state.total, done = false, rows = [];
+  const seen = new Set(state.seen);
+  for(let page = 0; page < MAX_EMPTY_PAGES && !done && !rows.length; page++){
+    const result = await fetchPage(filters, offset, first && page === 0, signal);
+    if(mine !== generation) return null;
+    if(result.total !== null) total = result.total;
+    offset += result.raw.length;
+    done = result.raw.length === 0 || (total !== null ? offset >= total : result.raw.length < PAGE);
+    rows = accept(result.raw, seen);
+  }
+  Object.assign(state, { offset, total, done, seen });
+  return rows;
+}
+
 function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
-/* Try the live fetch up to 3 times with a short backoff before giving up to
-   sample mode. A single transient failure (a slow first connection, a
-   dropped request) must not permanently strand the page on placeholder
-   data for the rest of the visit. */
-let reloadPending=false;
-let reloading=false;
+/* Start a new search. Up to three attempts with a short pause, then the page
+   states that listings are unavailable and shows none. */
 async function reload(){
-  if(reloading || state.loading){ reloadPending=true; return; }
-  reloading=true;
-  try {
+  const mine = ++generation;
+  if(controller) controller.abort();
+  controller = new AbortController();
+  const signal = controller.signal;
   readFilters();
-  state.offset = 0; state.done = false; state.sample = false;
+  Object.assign(state, { rows:[], seen:new Set(), total:null, offset:0, done:false, loading:false, unavailable:false });
+  els.more.textContent = "Show more jobs";
+  els.more.hidden = true;
   showSkeletons();
-  if(LIVE){
-    let ok = false;
-    for(let attempt = 1; attempt <= 3 && !ok; attempt++){
-      try{ await fetchPage(true); ok = true; }
-      catch(err){
-        console.warn("Live fetch attempt " + attempt + " failed.", err);
-        if(attempt < 3) await sleep(500 * attempt);
-      }
+  els.count.textContent = "Loading postings";
+  let rows = null;
+  for(let attempt = 1; LIVE && attempt <= 3 && rows === null; attempt++){
+    try{ rows = await nextRows(mine, signal, true); }
+    catch(err){
+      if(mine !== generation) return;
+      console.warn("Live fetch attempt " + attempt + " failed.", err);
+      state.offset = 0;
+      if(attempt < 3) await sleep(500 * attempt);
     }
-    if(!ok) state.sample = true;
-  }else{
-    state.sample = true;
+    if(mine !== generation) return;
   }
-  if(els.banner) els.banner.hidden = !state.sample;
-  if(state.sample){ state.rows=[]; state.total=0; state.done=true; }
-  document.querySelector(".freshness .live").style.display=state.sample?"none":"";
-  document.getElementById("freshnessText").textContent=state.sample?"Live listings unavailable":"Listing availability varies by source";
+  state.unavailable = rows === null;
+  if(state.unavailable) state.done = true; else state.rows = rows;
+  showAvailability();
   renderReset();
-  } finally {
-    reloading=false;
-    if(reloadPending){ reloadPending=false; reload(); }
-  }
+}
+
+function showAvailability(){
+  if(els.banner) els.banner.hidden = !state.unavailable;
+  document.querySelector(".freshness .live").style.display = state.unavailable ? "none" : "";
+  document.getElementById("freshnessText").textContent = state.unavailable ? "Live listings unavailable" : "Listing availability varies by source";
 }
 
 function retryLive(){
@@ -569,38 +609,55 @@ function retryLive(){
 }
 
 async function loadMore(){
-  if(reloading || state.loading || state.done || state.sample) return;
+  if(state.loading || state.done || state.unavailable) return;
+  const mine = generation;
   state.loading = true; els.more.textContent = "Loading...";
-  let batch = [];
-  try{ batch = await fetchPage(false); }
-  catch(err){ console.warn("Load more failed.", err); document.getElementById("freshnessText").textContent="More listings could not be loaded. Try again."; }
+  let batch = null;
+  try{ batch = await nextRows(mine, controller.signal, false); }
+  catch(err){
+    if(mine !== generation) return;
+    console.warn("Load more failed.", err);
+    document.getElementById("freshnessText").textContent = "More listings could not be loaded. Try again.";
+  }
+  if(mine !== generation) return;
   state.loading = false; els.more.textContent = "Show more jobs";
+  if(batch === null) return;
+  document.getElementById("freshnessText").textContent = "Listing availability varies by source";
+  state.rows = state.rows.concat(batch);
   appendRows(batch);
-  if(reloadPending){ reloadPending=false; reload(); }
 }
 
 /* ---------- render ---------- */
 function setCount(){
-  const t = state.total;
-  if(state.sample){ els.count.textContent="Live listings unavailable"; return; }
+  if(state.unavailable){ els.count.textContent="Live listings unavailable"; return; }
   const shown = state.rows.length;
-  els.count.textContent = shown ? shown.toLocaleString("en-CA") + " listings displayed; availability varies by source" : (state.done ? "No displayable postings match your search" : "No displayable postings on this page; more may be available");
+  els.count.textContent = shown
+    ? shown.toLocaleString("en-CA") + (shown === 1 ? " listing" : " listings") + " displayed; availability varies by source"
+    : (state.done ? "No displayable postings match your search" : "No displayable postings found yet; more may be available");
+}
+function emptyNotice(){
+  const e=document.createElement("div"); e.className="empty";
+  e.innerHTML = state.unavailable ? "<strong>Live listings unavailable</strong>Use the official Job Bank search below or try again later."
+    : state.done ? "<strong>Nothing here yet</strong>Try a broader keyword, or choose a different market or source."
+    : "<strong>Nothing to show from the first results</strong>Choose Show more jobs to keep looking.";
+  return e;
 }
 function renderReset(){
   setCount();
   els.grid.innerHTML = "";
-  if(state.total === 0){
-    const e=document.createElement("div"); e.className="empty";
-    e.innerHTML=state.sample ? "<strong>Live listings unavailable</strong>Use the official Job Bank search below or try again later." : "<strong>Nothing here yet</strong>Try a broader keyword, or choose a different market or source.";
-    els.grid.appendChild(e);
-    els.more.hidden = true;
-    return;
-  }
-  state.rows.forEach(j => els.grid.appendChild(card(j)));
+  if(!state.rows.length) els.grid.appendChild(emptyNotice());
+  else state.rows.forEach(j => els.grid.appendChild(card(j)));
   els.more.hidden = state.done;
 }
 function appendRows(batch){
   setCount();
+  if(batch.length){
+    const notice = els.grid.querySelector(".empty");
+    if(notice) notice.remove();
+  } else if(!state.rows.length){
+    els.grid.innerHTML = "";
+    els.grid.appendChild(emptyNotice());
+  }
   batch.forEach(j => els.grid.appendChild(card(j)));
   els.more.hidden = state.done;
 }
@@ -652,19 +709,27 @@ function showSkeletons(){
   els.grid.innerHTML="";
   for(let i=0;i<6;i++){ const s=document.createElement("div"); s.className="skeleton"; els.grid.appendChild(s); }
 }
-function daysAgo(n){ const d=new Date(); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10); }
-function postedLabel(dateStr){
-  if(!dateStr) return "Recently posted";
-  const d=new Date(dateStr); if(isNaN(d)) return "Recently posted";
-  const days=Math.floor((Date.now()-d.getTime())/86400000);
+/* A date is shown only when the source gave a real one that is not in the future. */
+function postedLabel(value){
+  const m = typeof value === "string" && /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if(!m) return "Posting date not provided";
+  const day = Date.UTC(+m[1], +m[2]-1, +m[3]);
+  const check = new Date(day);
+  if(check.getUTCMonth() !== +m[2]-1 || check.getUTCDate() !== +m[3]) return "Posting date not provided";
+  const now = new Date();
+  const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - day) / 86400000);
+  if(days < -1) return "Posting date not provided";
   if(days<=0) return "Posted today";
   if(days===1) return "Posted yesterday";
   if(days<7) return "Posted "+days+" days ago";
   if(days<14) return "Posted last week";
   if(days<31) return "Posted "+Math.floor(days/7)+" weeks ago";
-  return "Posted on "+d.toLocaleDateString("en-CA",{month:"short",day:"numeric"});
+  return "Posted on "+check.toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
 }
 function escapeHtml(str){ const d=document.createElement("div"); d.textContent=str==null?"":String(str); return d.innerHTML; }
+
+/* Last, so that every declaration above exists before the page starts. */
+init();
 </script>
 </body>
 </html>
