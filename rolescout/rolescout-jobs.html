@@ -245,7 +245,7 @@
 <!-- ============================================================
      CONFIG
      To pull live postings, paste your Supabase project URL and the
-     PUBLIC anon key below. Leave them blank to preview on sample data.
+     PUBLIC anon key below.
      A read only access policy on the active postings must be enabled
      for anonymous visitors, so the page can read without a login.
      ============================================================ -->
@@ -305,7 +305,7 @@
   </section>
 
   <section class="wrap">
-    <div class="sample-banner" id="sampleBanner" hidden>Showing sample postings for preview. The live listings could not be reached just now, so this is placeholder data. <button id="retryLiveBtn" style="background:none;border:none;padding:0;margin-left:4px;font:inherit;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer;">Try again</button></div>
+    <div class="sample-banner" id="sampleBanner" hidden>The live listings could not be loaded just now. Please try again, or use the Job Bank search below. <button id="retryLiveBtn" style="background:none;border:none;padding:0;margin-left:4px;font:inherit;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer;">Try again</button></div>
     <div class="meta-row">
       <div class="count" id="count" aria-live="polite">Loading postings</div>
       <div class="freshness"><span class="live"></span> Updated daily from every source</div>
@@ -373,27 +373,6 @@
 </footer>
 
 <script>
-/* ============================================================
-   DATA LAYER
-   Live mode reads from Supabase REST when config is present.
-   Otherwise the page renders on the SAMPLE set below so it can
-   be previewed and reviewed with no backend.
-   ============================================================ */
-
-const SAMPLE = [
-  {title:"Settlement Support Worker", employer:"Calgary Newcomer Centre", location:"Calgary, AB", posted_date:daysAgo(1), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000001"},
-  {title:"Registered Nurse, Acute Care", employer:"Alberta Health Services", location:"Edmonton, AB", posted_date:daysAgo(2), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000002"},
-  {title:"Junior Software Developer", employer:"Neo Financial", location:"Calgary, AB", posted_date:daysAgo(1), source:"greenhouse", country:"Canada", url:"https://boards.greenhouse.io/example/jobs/1"},
-  {title:"Warehouse Associate", employer:"Sysco Canada", location:"Winnipeg, MB", posted_date:daysAgo(3), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000003"},
-  {title:"Customer Success Manager", employer:"Jobber", location:"Remote, Canada", posted_date:daysAgo(2), source:"lever", country:"Canada", url:"https://jobs.lever.co/example/1"},
-  {title:"IT Service Desk Analyst", employer:"City of Calgary", location:"Calgary, AB", posted_date:daysAgo(4), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000004"},
-  {title:"Data Analyst", employer:"Reed Talent Solutions", location:"London, UK", posted_date:daysAgo(2), source:"reed", country:"UK", url:"https://www.reed.co.uk/jobs/example/1"},
-  {title:"Product Designer", employer:"Remotive Partner", location:"Remote, Worldwide", posted_date:daysAgo(3), source:"remotive", country:"Global", url:"https://remotive.com/remote-jobs/example/1"},
-  {title:"Accounting Clerk", employer:"MNP LLP", location:"Red Deer, AB", posted_date:daysAgo(5), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000005"},
-  {title:"Federal Program Analyst", employer:"U.S. Department of Commerce", location:"Washington, DC", posted_date:daysAgo(2), source:"usajobs", country:"USA", url:"https://www.usajobs.gov/job/000000001"},
-  {title:"Early Childhood Educator", employer:"YMCA Calgary", location:"Calgary, AB", posted_date:daysAgo(6), source:"jobbank", country:"Canada", url:"https://www.jobbank.gc.ca/jobsearch/jobposting/00000006"},
-  {title:"DevOps Engineer", employer:"Ashby Example Co", location:"Remote, Canada", posted_date:daysAgo(3), source:"ashby", country:"Canada", url:"https://jobs.ashbyhq.com/example/1"}
-];
 
 /* label + linkback wording per source */
 function sourceMeta(src){
@@ -446,7 +425,7 @@ const PAGE = CFG.PAGE_SIZE || 60;
 const COLS = "title,employer,location,posted_date,source,url,country";
 
 /* ---------- state ---------- */
-const state = { rows:[], total:0, offset:0, done:false, loading:false, sample:false, q:"", market:"", srcIdx:"" };
+const state = { rows:[], offset:0, done:false, loading:false, failed:false, q:"", market:"", srcIdx:"" };
 const els = {
   grid: document.getElementById("grid"),
   count: document.getElementById("count"),
@@ -509,51 +488,31 @@ function filterQuery(){
   return p;
 }
 
-/* Fetch one page of rows. On the first page (reset) also read the exact total from Content-Range. */
+/* Fetch one page of rows. No exact total is requested: counting every open posting
+   takes longer than the database allows anonymous visitors. */
 async function fetchPage(reset){
   const base = CFG.SUPABASE_URL.replace(/\/+$/,"");
   const url = base + "/rest/v1/postings?select=" + COLS + "&" + filterQuery() +
               "&order=posted_date.desc.nullslast&limit=" + PAGE + "&offset=" + state.offset;
   const headers = { apikey: CFG.SUPABASE_ANON_KEY, Authorization: "Bearer " + CFG.SUPABASE_ANON_KEY };
-  if(reset) headers.Prefer = "count=exact";
   const res = await fetch(url, { headers });
   if(!res.ok) throw new Error("HTTP " + res.status);
-  const batch = (await res.json()).filter(r => r && r.title && r.url);
-  if(reset){
-    const cr = res.headers.get("content-range") || "";
-    const tot = cr.split("/")[1];
-    state.total = (tot && tot !== "*") ? parseInt(tot, 10) : batch.length;
-    state.rows = batch;
-  }else{
-    state.rows = state.rows.concat(batch);
-  }
-  state.offset += batch.length;
-  state.done = state.rows.length >= state.total || batch.length < PAGE;
+  const raw = await res.json();
+  const batch = raw.filter(r => r && r.title && r.url);
+  state.rows = reset ? batch : state.rows.concat(batch);
+  state.offset += raw.length;
+  state.done = raw.length < PAGE;
   return batch;
-}
-
-/* Sample mode (only if the live fetch fails): filter the built-in SAMPLE client-side. */
-function sampleLoad(){
-  const q = state.q.toLowerCase();
-  const vals = state.srcIdx !== "" ? SOURCE_FILTERS[+state.srcIdx].vals : null;
-  const f = SAMPLE.filter(j=>{
-    if(state.market && j.country !== state.market) return false;
-    if(vals && !vals.includes((j.source||"").toLowerCase())) return false;
-    if(q && !((j.title+" "+(j.employer||"")+" "+(j.location||"")).toLowerCase().includes(q))) return false;
-    return true;
-  });
-  state.rows = f; state.total = f.length; state.done = true;
 }
 
 function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
-/* Try the live fetch up to 3 times with a short backoff before giving up to
-   sample mode. A single transient failure (a slow first connection, a
-   dropped request) must not permanently strand the page on placeholder
-   data for the rest of the visit. */
+/* Try the live fetch up to 3 times with a short backoff. If all fail, say so
+   plainly and show no postings. */
 async function reload(){
   readFilters();
-  state.offset = 0; state.done = false; state.sample = false;
+  state.offset = 0; state.done = false; state.failed = false; state.rows = [];
+  els.more.hidden = true;
   showSkeletons();
   if(LIVE){
     let ok = false;
@@ -564,12 +523,11 @@ async function reload(){
         if(attempt < 3) await sleep(500 * attempt);
       }
     }
-    if(!ok) state.sample = true;
+    if(!ok) state.failed = true;
   }else{
-    state.sample = true;
+    state.failed = true;
   }
-  if(els.banner) els.banner.hidden = !state.sample;
-  if(state.sample) sampleLoad();
+  if(els.banner) els.banner.hidden = !state.failed;
   renderReset();
 }
 
@@ -579,7 +537,7 @@ function retryLive(){
 }
 
 async function loadMore(){
-  if(state.loading || state.done || state.sample) return;
+  if(state.loading || state.done || state.failed) return;
   state.loading = true; els.more.textContent = "Loading...";
   let batch = [];
   try{ batch = await fetchPage(false); }
@@ -590,15 +548,16 @@ async function loadMore(){
 
 /* ---------- render ---------- */
 function setCount(){
-  const t = state.total;
-  els.count.innerHTML = t
-    ? "<span>" + t.toLocaleString("en-CA") + "</span> open " + (t===1?"position":"positions")
-    : "No postings match your search";
+  const n = state.rows.length;
+  if(state.failed) els.count.textContent = "Listings unavailable";
+  else if(!n) els.count.textContent = "No postings match your search";
+  else els.count.innerHTML = "<span>" + n.toLocaleString("en-CA") + (state.done ? "" : "+") + "</span> open " + (n===1 && state.done ?"position":"positions");
 }
 function renderReset(){
   setCount();
   els.grid.innerHTML = "";
-  if(state.total === 0){
+  if(state.failed){ els.more.hidden = true; return; }
+  if(state.rows.length === 0){
     const e=document.createElement("div"); e.className="empty";
     e.innerHTML="<strong>Nothing here yet</strong>Try a broader keyword, or choose a different market or source.";
     els.grid.appendChild(e);
@@ -609,6 +568,7 @@ function renderReset(){
   els.more.hidden = state.done;
 }
 function appendRows(batch){
+  setCount();
   batch.forEach(j => els.grid.appendChild(card(j)));
   els.more.hidden = state.done;
 }
@@ -660,7 +620,6 @@ function showSkeletons(){
   els.grid.innerHTML="";
   for(let i=0;i<6;i++){ const s=document.createElement("div"); s.className="skeleton"; els.grid.appendChild(s); }
 }
-function daysAgo(n){ const d=new Date(); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10); }
 function postedLabel(dateStr){
   if(!dateStr) return "Recently posted";
   const d=new Date(dateStr); if(isNaN(d)) return "Recently posted";
