@@ -425,7 +425,7 @@ const PAGE = CFG.PAGE_SIZE || 60;
 const COLS = "title,employer,location,posted_date,source,url,country";
 
 /* ---------- state ---------- */
-const state = { rows:[], offset:0, done:false, loading:false, failed:false, q:"", market:"", srcIdx:"" };
+const state = { rows:[], offset:0, done:false, loading:false, failed:false, seq:0, q:"", market:"", srcIdx:"" };
 const els = {
   grid: document.getElementById("grid"),
   count: document.getElementById("count"),
@@ -495,9 +495,27 @@ async function fetchPage(reset){
   const url = base + "/rest/v1/postings?select=" + COLS + "&" + filterQuery() +
               "&order=posted_date.desc.nullslast&limit=" + PAGE + "&offset=" + state.offset;
   const headers = { apikey: CFG.SUPABASE_ANON_KEY, Authorization: "Bearer " + CFG.SUPABASE_ANON_KEY };
-  const res = await fetch(url, { headers });
+  const seq = state.seq;
+  const term = state.q.replace(/[(),*]/g,"").trim();
+  let res = await fetch(url, { headers });
+  /* Rare words can run past the database time limit on the direct query.
+     Only then, ask the search function, which can use the text indexes. */
+  if(!res.ok && res.status >= 500 && term){
+    res = await fetch(base + "/rest/v1/rpc/role_scout_public_job_search", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, headers),
+      body: JSON.stringify({
+        p_query: term,
+        p_country: state.market || null,
+        p_sources: state.srcIdx === "" ? null : SOURCE_FILTERS[+state.srcIdx].vals,
+        p_limit: PAGE,
+        p_offset: state.offset
+      })
+    });
+  }
   if(!res.ok) throw new Error("HTTP " + res.status);
   const raw = await res.json();
+  if(seq !== state.seq) return [];   // a newer search has started, so drop this answer
   const batch = raw.filter(r => r && r.title && r.url);
   state.rows = reset ? batch : state.rows.concat(batch);
   state.offset += raw.length;
@@ -511,18 +529,20 @@ function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
    plainly and show no postings. */
 async function reload(){
   readFilters();
+  const seq = ++state.seq;
   state.offset = 0; state.done = false; state.failed = false; state.rows = [];
   els.more.hidden = true;
   showSkeletons();
   if(LIVE){
     let ok = false;
-    for(let attempt = 1; attempt <= 3 && !ok; attempt++){
+    for(let attempt = 1; attempt <= 3 && !ok && seq === state.seq; attempt++){
       try{ await fetchPage(true); ok = true; }
       catch(err){
         console.warn("Live fetch attempt " + attempt + " failed.", err);
         if(attempt < 3) await sleep(500 * attempt);
       }
     }
+    if(seq !== state.seq) return;
     if(!ok) state.failed = true;
   }else{
     state.failed = true;
@@ -539,10 +559,12 @@ function retryLive(){
 async function loadMore(){
   if(state.loading || state.done || state.failed) return;
   state.loading = true; els.more.textContent = "Loading...";
+  const seq = state.seq;
   let batch = [];
   try{ batch = await fetchPage(false); }
   catch(err){ console.warn("Load more failed.", err); }
   state.loading = false; els.more.textContent = "Show more jobs";
+  if(seq !== state.seq) return;
   appendRows(batch);
 }
 
